@@ -336,9 +336,10 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f4f2;color:#8a978
 <!-- ============ DAFTAR ============ -->
 <section class="page" id="page-daftar">
   <div class="wrap narrow">
-    <div class="title"><h2>Formulir Pendaftaran</h2><p>Isi data dengan benar sesuai dokumen resmi</p></div>
+    <div class="title"><h2 id="daftarTitle">Formulir Pendaftaran</h2><p id="daftarSub">Isi data dengan benar sesuai dokumen resmi</p></div>
     <div class="card">
       <div id="testBanner" class="alert" style="display:none;background:#fff7e0;border:1px solid #f5b82e;color:#6b4e00"><b>🧪 Mode uji coba admin.</b> Semua pengecekan dijalankan seperti pendaftaran asli, tetapi data <b>tidak disimpan</b>. <button class="btn btn-s" style="margin-left:8px;padding:4px 12px" onclick="akhiriUji()">← Kembali ke Dashboard</button></div>
+      <div id="editBanner" class="alert" style="display:none;background:#eef8f1;border:1px solid #9fd3b3;color:var(--navy)"><b>✏️ Mode Edit Data (<span id="editNo"></span>).</b> Perbaiki data yang salah, lalu klik <b>Simpan Perubahan</b> di langkah terakhir. <button class="btn btn-s" style="margin-left:8px;padding:4px 12px" onclick="batalEdit()">← Batal Edit</button></div>
       <div id="closedMsg" class="alert err">Pendaftaran saat ini sedang ditutup.</div>
       <div id="formArea">
         <div class="stepper" id="stepper">
@@ -420,7 +421,10 @@ input:disabled,select:disabled,textarea:disabled{background:#f1f4f2;color:#8a978
       <div id="sRes" style="display:none;margin-top:22px;padding-top:20px;border-top:1px solid #eef1f6">
         <div class="review"><dl id="sResList"></dl></div>
         <div style="text-align:center;margin-top:18px">
-          <button class="btn btn-p" id="btnBukti" onclick="cetakBukti(CEK, this)">⬇ Unduh Bukti Pendaftaran</button>
+          <div class="cta" style="justify-content:center;margin-top:0">
+            <button class="btn btn-p" id="btnBukti" onclick="cetakBukti(CEK, this)">⬇ Unduh Bukti Pendaftaran</button>
+            <button class="btn btn-s" id="btnEdit" onclick="mulaiEdit()" style="display:none">✏️ Edit Data</button>
+          </div>
           <p id="bktHint" style="font-size:13px;color:var(--muted);margin-top:10px;line-height:1.5"></p>
         </div>
       </div>
@@ -609,10 +613,11 @@ function tampilCountdown(){ tickCd(); $('#cdModal').classList.add('show'); clear
 function kunciDaftar(){
   document.querySelectorAll('[onclick="go(\'daftar\')"]').forEach(el => el.classList.toggle('locked', belumBuka()));
 }
-let TEST = false;
-function go(p){
+let TEST = false, EDIT = null;
+function go(p, keepEdit){
   if(p !== 'daftar' && p !== 'admin' && TEST) setUji(false);
-  if(p === 'daftar' && belumBuka() && !TEST){ tampilCountdown(); return; }
+  if(EDIT && (p !== 'daftar' || !keepEdit)){ setEdit(null); resetForm(); }
+  if(p === 'daftar' && belumBuka() && !TEST && !EDIT){ tampilCountdown(); return; }
   document.querySelectorAll('.page').forEach(x => x.classList.toggle('active', x.id === 'page-' + p));
   document.querySelectorAll('.links a[data-p]').forEach(a => a.classList.toggle('active', a.dataset.p === p));
   const lk = $('.links'); if(lk) lk.classList.remove('open');
@@ -872,6 +877,22 @@ async function kirim(){
       });
       clearInterval(tm); btn.disabled = false; setUji(true); return;
     }
+    if(EDIT){
+      const res = await call('updatePendaftaran', EDIT.noReg, EDIT.nikLama, data);
+      $('#s_no').value = res.noReg; $('#s_nik').value = res.nik;
+      $('#s_nama').value = res.nama; $('#s_tgl').value = res.tglLahir;
+      setEdit(null); resetForm();
+      go('status');
+      renderCekResult(res);
+      tampilNotif({
+        type: 'ok',
+        title: 'Data Berhasil Diperbarui',
+        msg: 'Perubahan data pendaftaran Anda telah disimpan. Anda dapat mengunduh ulang bukti pendaftaran terbaru.',
+        meta: [['No. Pendaftaran', res.noReg], ['Nama Calon Siswa', res.nama]],
+        btn: 'Oke'
+      });
+      clearInterval(tm); btn.disabled = false; btn.textContent = 'Kirim Pendaftaran'; return;
+    }
     const res = await call('submitPendaftaran', data);
     BUKTI = Object.assign({}, data, {noReg: res.noReg, status: 'Menunggu Verifikasi', waktu: fmtWaktu(new Date().toLocaleString('sv-SE', {timeZone: 'Asia/Jakarta'}))});
     $('#doneNo').textContent = res.noReg;
@@ -880,7 +901,7 @@ async function kirim(){
     $('#s_nama').value = data.nama; $('#s_tgl').value = data.tglLahir;
     if(WA_GROUP_URL){ $('#waLink').href = WA_GROUP_URL; $('#waBox').style.display = ''; }
   }catch(e){ showAlert('#fErr', e.message || String(e)); }
-  clearInterval(tm); btn.disabled = false; btn.textContent = TEST ? 'Uji Kirim (tidak disimpan)' : 'Kirim Pendaftaran';
+  clearInterval(tm); btn.disabled = false; btn.textContent = EDIT ? 'Simpan Perubahan' : (TEST ? 'Uji Kirim (tidak disimpan)' : 'Kirim Pendaftaran');
 }
 function resetForm(){
   FIELDS.forEach(k => $('#'+k).value = '');
@@ -899,6 +920,56 @@ function setCekMode(m){
   $('#stGrpNo').style.display = m === 'no' ? 'grid' : 'none';
   showAlert('#sErr','');
 }
+function renderCekResult(r){
+  CEK = Object.assign({}, r, {waktu: fmtWaktu(r.tanggal)});
+  const bisaEdit = r.status === 'Menunggu Verifikasi' || r.status === 'Perlu Perbaikan';
+  $('#btnBukti').disabled = false;
+  $('#btnEdit').style.display = bisaEdit ? '' : 'none';
+  $('#bktHint').textContent = r.status === 'Perlu Perbaikan'
+    ? 'Perhatikan catatan perbaikan dari panitia. Klik Edit Data untuk memperbaiki data Anda.'
+    : (bisaEdit
+      ? 'Jika ada kesalahan input data, klik Edit Data sebelum diverifikasi panitia.'
+      : 'Cetak atau simpan bukti ini untuk dibawa saat penyerahan berkas ke madrasah.');
+  const ttl = [r.tempatLahir, fmtTgl(r.tglLahir)].filter(Boolean).join(', ');
+  $('#sResList').innerHTML =
+    `<dt>No. Pendaftaran</dt><dd>${esc(r.noReg)}</dd><dt>Nama</dt><dd>${esc(r.nama)}</dd>`+
+    (ttl ? `<dt>Tempat, Tgl Lahir</dt><dd>${esc(ttl)}</dd>` : '')+
+    (r.asalSekolah ? `<dt>Asal Sekolah</dt><dd>${esc(r.asalSekolah)}</dd>` : '')+
+    (r.alamat ? `<dt>Alamat</dt><dd>${esc(r.alamat)}</dd>` : '')+
+    `<dt>Jalur</dt><dd>${esc(r.jalur)}</dd><dt>Tanggal Daftar</dt><dd>${esc(r.tanggal)}</dd>`+
+    `<dt>Status</dt><dd><span class="${cls(r.status)}">${esc(r.status)}</span></dd>`+
+    (r.catatan ? `<dt>Catatan</dt><dd>${esc(r.catatan)}</dd>` : '');
+  $('#sRes').style.display = '';
+}
+function setEdit(info){
+  EDIT = info || null;
+  const on = !!EDIT;
+  $('#editBanner').style.display = on ? '' : 'none';
+  if(on) $('#editNo').textContent = EDIT.noReg;
+  $('#daftarTitle').textContent = on ? 'Edit Data Pendaftaran' : 'Formulir Pendaftaran';
+  $('#daftarSub').textContent = on ? 'Perbaiki data yang salah sesuai dokumen resmi' : 'Isi data dengan benar sesuai dokumen resmi';
+  $('#btnKirim').textContent = on ? 'Simpan Perubahan' : (TEST ? 'Uji Kirim (tidak disimpan)' : 'Kirim Pendaftaran');
+  if(on){ $('#closedMsg').classList.remove('show'); $('#formArea').style.display = ''; $('#doneArea').style.display = 'none'; }
+  else if(!TEST){ $('#closedMsg').classList.toggle('show', INFO.pendaftaranDibuka === false); $('#formArea').style.display = INFO.pendaftaranDibuka === false ? 'none' : ''; }
+}
+function mulaiEdit(){
+  if(!CEK) return;
+  if(TEST) setUji(false);
+  resetForm();
+  FIELDS.forEach(k => { if($('#'+k)) $('#'+k).value = CEK[k] || ''; });
+  ['ayah','ibu'].forEach(p => {
+    const o = CEK[p] || {};
+    $('#'+p+'_tiada').checked = Boolean(o.meninggal);
+    toggleTiada(p);
+    $('#'+p+'_nama').value = o.nama || '';
+    if(!o.meninggal) PF.forEach(f => { if(f !== 'nama') $('#'+p+'_'+f).value = o[f] || ''; });
+  });
+  $('#penghasilan').value = CEK.penghasilan || '';
+  setEdit({noReg: CEK.noReg, nikLama: CEK.nik});
+  setStepper(1);
+  go('daftar', true);
+}
+function batalEdit(){ setEdit(null); resetForm(); go('status'); }
 async function cek(){
   const btn = $('#btnCek'); btn.disabled = true; btn.innerHTML = '<span class="loader"></span>Memeriksa...';
   showAlert('#sErr',''); $('#sRes').style.display = 'none';
@@ -906,17 +977,7 @@ async function cek(){
     const r = CEK_MODE === 'nama'
       ? await call('cekStatusNama', $('#s_nama').value, $('#s_tgl').value)
       : await call('cekStatus', $('#s_no').value, $('#s_nik').value);
-    CEK = Object.assign({}, r, {waktu: fmtWaktu(r.tanggal)});
-    $('#btnBukti').disabled = false;
-    $('#bktHint').textContent = r.status === 'Perlu Perbaikan'
-      ? 'Perhatikan catatan perbaikan dari panitia. Bukti pendaftaran tetap dapat diunduh.'
-      : 'Cetak atau simpan bukti ini untuk dibawa saat penyerahan berkas ke madrasah.';
-    $('#sResList').innerHTML =
-      `<dt>No. Pendaftaran</dt><dd>${esc(r.noReg)}</dd><dt>Nama</dt><dd>${esc(r.nama)}</dd>`+
-      `<dt>Jalur</dt><dd>${esc(r.jalur)}</dd><dt>Tanggal Daftar</dt><dd>${esc(r.tanggal)}</dd>`+
-      `<dt>Status</dt><dd><span class="${cls(r.status)}">${esc(r.status)}</span></dd>`+
-      (r.catatan ? `<dt>Catatan</dt><dd>${esc(r.catatan)}</dd>` : '');
-    $('#sRes').style.display = '';
+    renderCekResult(r);
   }catch(e){ showAlert('#sErr', e.message || String(e)); }
   btn.disabled = false; btn.textContent = 'Cek Sekarang';
 }
