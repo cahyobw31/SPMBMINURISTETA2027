@@ -922,13 +922,13 @@ function setCekMode(m){
 }
 function renderCekResult(r){
   CEK = Object.assign({}, r, {waktu: fmtWaktu(r.tanggal)});
-  const bisaEdit = r.status === 'Menunggu Verifikasi' || r.status === 'Perlu Perbaikan';
+  const bisaEdit = ['Menunggu Verifikasi', 'Terverifikasi', 'Perlu Perbaikan'].includes(r.status);
   $('#btnBukti').disabled = false;
   $('#btnEdit').style.display = bisaEdit ? '' : 'none';
   $('#bktHint').textContent = r.status === 'Perlu Perbaikan'
     ? 'Perhatikan catatan perbaikan dari panitia. Klik Edit Data untuk memperbaiki data Anda.'
     : (bisaEdit
-      ? 'Jika ada kesalahan input data, klik Edit Data sebelum diverifikasi panitia.'
+      ? 'Jika ada kesalahan input data, klik Edit Data untuk memperbaikinya.'
       : 'Cetak atau simpan bukti ini untuk dibawa saat penyerahan berkas ke madrasah.');
   const ttl = [r.tempatLahir, fmtTgl(r.tglLahir)].filter(Boolean).join(', ');
   $('#sResList').innerHTML =
